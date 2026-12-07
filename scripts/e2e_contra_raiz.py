@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prueba de punta a punta de Nea contra Vocero raíz, en modo estándar.
+"""Prueba de punta a punta de Nea contra FerryChat raíz, en modo estándar.
 
 El par tal como se instala desde la 2.0 (spec 031): Meta manda el webhook al
 CRM, el CRM guarda el mensaje y se lo DESPACHA a Nea (`BRAIN_DISPATCH_URL`),
@@ -20,11 +20,11 @@ opcional: con ella, Nea usa esa otra base (también en el esquema `nea`).
 La llave del modelo sale de `LLM_API_KEY` en el entorno o de un `--env-file`;
 nunca por argv, y nunca se imprime.
 
-    python scripts/e2e_contra_raiz.py --crm-dir ../vocero-crm \
+    python scripts/e2e_contra_raiz.py --crm-dir ../ferrychat \
         --env-file ../.env --env-file ./runtime-e2e.env
 
 Sale con 0 si todos los escenarios pasan, 1 si alguno falla y 2 si no se pudo
-montar el par. Detalle: README, «Prueba de punta a punta contra Vocero raíz».
+montar el par. Detalle: README, «Prueba de punta a punta contra FerryChat raíz».
 """
 from __future__ import annotations
 
@@ -1251,7 +1251,11 @@ def main() -> int:
         except AttributeError:
             pass
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--crm-dir", default=os.environ.get("E2E_CRM_DIR"), help="checkout de vocero-crm con `pnpm install` hecho")
+    p.add_argument(
+        "--crm-dir",
+        default=os.environ.get("E2E_CRM_DIR") or str(RAIZ_NEA.parent / "ferrychat"),
+        help="checkout de FerryChat con `pnpm install` hecho (o E2E_CRM_DIR)",
+    )
     p.add_argument("--env-file", action="append", default=[], help="archivo KEY=VALUE del que se leen LLM_API_KEY, CRM_DATABASE_URL y, opcional, NEA_DATABASE_URL (repetible)")
     p.add_argument("--out", default=None, help="carpeta para transcripciones, logs y resultado.json")
     p.add_argument("--crm-port", type=int, default=3800)
@@ -1261,8 +1265,8 @@ def main() -> int:
     p.add_argument("--presupuesto", type=float, default=0.50, help="tope duro en USD para el modelo")
     p.add_argument("--escenarios", type=rango, default=set(range(1, 10)), help="p. ej. 1-5,9")
     args = p.parse_args()
-    if not args.crm_dir:
-        p.error("falta --crm-dir (o E2E_CRM_DIR)")
+    if not Path(args.crm_dir).is_dir():
+        p.error(f"no existe el checkout CRM: {args.crm_dir} (usa --crm-dir o E2E_CRM_DIR)")
     args.out = args.out or str(Path.cwd() / f"e2e-contra-raiz-{datetime.now():%Y%m%d-%H%M%S}")
     valores = leer_valores(args.env_file)
     faltan = [k for k in CLAVES_OBLIGATORIAS if not valores.get(k)]
