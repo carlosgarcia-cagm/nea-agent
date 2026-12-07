@@ -26,6 +26,8 @@ from typing import Any
 import httpx
 
 from app.crm import (
+    CAPACIDAD_SUPERADO,
+    DESPACHO_SUPERADO,
     CrmClient,
     CrmConflict,
     CrmError,
@@ -47,12 +49,9 @@ TIEMPO_DE_FUENTE = 5.0
 # más que una búsqueda, menos que dejar al cliente esperando sin fin.
 TIEMPO_DE_DOCUMENTO = 30.0
 
-# vocerocrm-cloud 237: el CRM sabe rechazar la respuesta de un turno que el
-# cliente dejó atrás (escribió otra vez mientras Nea pensaba). Lo anuncia en
-# `capabilities` de cada despacho; solo entonces Nea pide callar con
-# `dropIfSuperseded`. Cadenas fijadas en la prueba gemela de los dos repos.
-CAPACIDAD_SUPERADO = "dispatch_superado"
-DESPACHO_SUPERADO = "dispatch_superado"
+# 075/237 — `CAPACIDAD_SUPERADO` y `DESPACHO_SUPERADO` viven en `app.crm`
+# (también las usa la raíz) y se reexportan desde aquí porque `app.turn` y las
+# pruebas de la gemela las importan de este módulo.
 
 # El catálogo de motivos de Vocero Cloud. Es más ancho que el de la raíz: en la
 # raíz un motivo desconocido era 422 y se normaliza siempre; aquí estos dos

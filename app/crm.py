@@ -4,6 +4,8 @@ Endpoints:
   GET  /api/bot/profile                               → agent profile + KB (404 = sin perfil)
   GET  /api/bot/context?conversationId=... (o ?waIdentity=...)
   POST /api/bot/messages   {conversationId, text}   → 409 ai_paused|window_closed
+                           con despacho: {dispatchId, conversationId, text,
+                           dropIfSuperseded} → 409 dispatch_superado
   PUT  /api/bot/ficha      {conversationId, ficha}
   POST /api/bot/handoff    {conversationId, reason}
   GET  /api/bot/availability?conversationId=&limit=&perDay=&days=
@@ -44,7 +46,7 @@ def es_caida(status_code: int) -> bool:
 
 
 class CrmConflict(CrmError):
-    """409 tipado del CRM: ai_paused | window_closed | slot_taken."""
+    """409 tipado del CRM: ai_paused | window_closed | slot_taken | dispatch_superado."""
 
     def __init__(self, code: str, payload: dict[str, Any] | None = None) -> None:
         super().__init__(code)
@@ -114,6 +116,22 @@ def _conflict_code(response: httpx.Response) -> str:
     return str(payload.get("code") or "conflict")
 
 
+def _despacho_no_reconocido(response: httpx.Response) -> bool:
+    """¿El CRM no reconoce el despacho con el que se le respondió?
+
+    FerryChat 2.10+ valida que el `dispatchId` exista y sea de esa
+    conversación: si no, contesta 404 `dispatch_desconocido` o 422
+    `conversacion_no_corresponde`. Cualquier otro 404/422 es un fallo normal
+    de la petición y no se reintenta.
+    """
+    if response.status_code not in (404, 422):
+        return False
+    return _conflict_code(response) in (
+        "dispatch_desconocido",
+        "conversacion_no_corresponde",
+    )
+
+
 def _booking_conflict(response: httpx.Response) -> CrmConflict:
     """409 de agenda: `slot_taken` viene con alternativas frescas adjuntas."""
     payload = _payload(response)
@@ -159,11 +177,24 @@ def _404_de_agenda(response: httpx.Response, que: str) -> None:
     raise CrmError(f"{que} devolvió 404 ({_conflict_code(response)})")
 
 
+# 075/237: el CRM sabe rechazar la respuesta de un turno que el cliente dejó
+# atrás (escribió otra vez mientras Nea pensaba). Lo anuncia en `capabilities`
+# de cada despacho; solo entonces Nea pide callar con `dropIfSuperseded`. Las
+# cadenas están fijadas en la prueba gemela de los dos repos. Viven aquí y
+# `app.crm_brains` las importa (y las reexporta para `app.turn`).
+CAPACIDAD_SUPERADO = "dispatch_superado"
+DESPACHO_SUPERADO = "dispatch_superado"
+
 # Catálogo cerrado del CRM para handoff.reason (006). El LLM escribe motivos
 # libres ("pidió humano", "duda técnica") — aquí se normalizan SIEMPRE:
 # certificación 002 cazó en vivo que un reason fuera de catálogo era 422 y el
-# handoff se perdía con la IA aún activa.
-HANDOFF_REASONS = frozenset({"cliente", "modelo", "error", "ventana", "hostilidad"})
+# handoff se perdía con la IA aún activa. `sin_respuesta` es el que manda el
+# turno cuando el candado falla dos veces (app/turn.py) y FerryChat ya lo
+# guarda con etiqueta propia. `sin_credencial` NO entra: solo lo usa multi-org
+# y el CRM raíz lo aplanaría a `modelo`.
+HANDOFF_REASONS = frozenset(
+    {"cliente", "modelo", "error", "ventana", "hostilidad", "sin_respuesta"}
+)
 
 
 def canonical_handoff_reason(reason: str | None) -> str:
@@ -197,10 +228,40 @@ class CrmClient:
         # ella el contexto se pide por conversación y no por persona: es la
         # que el CRM despachó, aunque esa persona tenga otra.
         self._conversaciones: dict[str, str] = {}
+        # 075 — Qué despacho se está contestando en cada conversación. El CRM
+        # lo usa para no publicar dos respuestas de la misma ráfaga; sin
+        # registro, la respuesta va con el cuerpo de siempre.
+        self._despachos: dict[str, str] = {}
+        # 237 — ¿este CRM rechaza el turno superado si se lo pedimos? Lo dice
+        # en `capabilities` de cada despacho.
+        self.supports_superado = False
 
     def registrar(self, identity: str, conversation_id: str) -> None:
         """Asocia una identidad con su conversación, desde el despacho."""
         self._conversaciones[identity] = conversation_id
+
+    def registrar_despacho(self, conversation_id: str, dispatch_id: str) -> None:
+        """Asocia una conversación con el despacho que se está contestando.
+
+        Se guarda aquí y no se pasa por parámetro porque el turno no sabe de
+        despachos —ni tiene por qué—: recibe una conversación y un texto. Es
+        la misma razón por la que `registrar` existe.
+        """
+        if dispatch_id:
+            self._despachos[conversation_id] = dispatch_id
+
+    def despacho_de(self, conversation_id: str) -> str:
+        """El despacho que se está contestando en esa conversación, o ""."""
+        return self._despachos.get(conversation_id, "")
+
+    def registrar_envelope(self, conversation_id: str, payload: dict[str, Any]) -> None:
+        """Aprende del sobre del despacho qué sabe hacer este CRM.
+
+        Solo `dispatch_superado`: el raíz no tiene agenda v2 ni coordinación, y
+        esas capacidades deben seguir sin existir aquí.
+        """
+        capacidades = payload.get("capabilities") or []
+        self.supports_superado = CAPACIDAD_SUPERADO in capacidades
 
     async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         try:
@@ -242,11 +303,39 @@ class CrmClient:
         return data
 
     async def send_message(self, conversation_id: str, text: str) -> dict[str, Any]:
-        resp = await self._request(
-            "POST",
-            "/api/bot/messages",
-            json={"conversationId": conversation_id, "text": text},
-        )
+        # 075 — Con un despacho registrado, el CRM puede negarse a publicar una
+        # respuesta que el cliente ya dejó atrás. Sin despacho el cuerpo es el
+        # de siempre: un CRM anterior a 2.10 no lo conoce y no hay que dárselo.
+        dispatch_id = self.despacho_de(conversation_id)
+        cuerpo: dict[str, Any] = {"conversationId": conversation_id, "text": text}
+        if dispatch_id:
+            cuerpo = {
+                "dispatchId": dispatch_id,
+                "conversationId": conversation_id,
+                "text": text,
+            }
+            if self.supports_superado:
+                cuerpo["dropIfSuperseded"] = True
+        resp = await self._request("POST", "/api/bot/messages", json=cuerpo)
+        if dispatch_id and _despacho_no_reconocido(resp):
+            # El CRM no reconoce ese despacho para esa conversación (un
+            # reinicio de datos, una cola restaurada). No se arregla
+            # reintentando con el campo: se responde sin él una sola vez, que
+            # es el cuerpo de siempre. Preferimos una respuesta posiblemente
+            # repetida a un cliente esperando 24 h.
+            logger.warning(
+                "messages: el CRM no reconoce el despacho %s de la conversación "
+                "%s (%s) — respondo sin él",
+                dispatch_id,
+                conversation_id,
+                _conflict_code(resp),
+            )
+            self._despachos.pop(conversation_id, None)
+            resp = await self._request(
+                "POST",
+                "/api/bot/messages",
+                json={"conversationId": conversation_id, "text": text},
+            )
         if resp.status_code == 409:
             raise CrmConflict(_conflict_code(resp))
         if resp.status_code != 200:

@@ -14,8 +14,14 @@ from tests.conftest import CRM_URL
 
 
 def test_canonicos_pasan_tal_cual():
-    for r in ("cliente", "modelo", "error", "ventana", "hostilidad"):
+    for r in ("cliente", "modelo", "error", "ventana", "hostilidad", "sin_respuesta"):
         assert canonical_handoff_reason(r) == r
+
+
+def test_sin_credencial_sigue_normalizandose_a_modelo_en_la_raiz():
+    """`sin_credencial` solo lo usa multi-org; en la raíz el CRM lo aplanaría a
+    `modelo`, así que el catálogo de la raíz no lo aprende."""
+    assert canonical_handoff_reason("sin_credencial") == "modelo"
 
 
 def test_texto_libre_del_llm_se_normaliza():

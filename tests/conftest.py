@@ -248,11 +248,12 @@ def mock_crm_basics(respx_mock: Any, **context_kwargs: Any) -> dict[str, Any]:
             return_value=httpx.Response(200, json={"ficha": {}, "stageMoved": False})
         ),
         "handoff": respx_mock.post(f"{CRM_URL}/api/bot/handoff").mock(
-            # Fiel al CRM real (002): reason fuera del catálogo cerrado = 422.
+            # Fiel al CRM real (002, ampliado en la 2.10 con `sin_respuesta`):
+            # reason fuera del catálogo cerrado = 422.
             side_effect=lambda request: httpx.Response(
                 200
                 if json.loads(request.content).get("reason")
-                in {"cliente", "modelo", "error", "ventana", "hostilidad"}
+                in {"cliente", "modelo", "error", "ventana", "hostilidad", "sin_respuesta"}
                 else 422,
                 json={},
             )
