@@ -7,7 +7,10 @@ def main() -> None:
     # Production runs Linux. The parent also enforces a wall-clock timeout.
     if sys.platform != "win32":
         import resource
-        resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024,) * 2)
+        # macOS rejects this soft/hard pair ("current limit exceeds maximum"),
+        # so the memory cap is applied only on Linux, where it is enforced.
+        if sys.platform.startswith("linux"):
+            resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024,) * 2)
         resource.setrlimit(resource.RLIMIT_CPU, (3, 3))
         resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
     from pypdf import PdfReader

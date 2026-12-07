@@ -26,6 +26,8 @@ from typing import Any
 import httpx
 
 from app.crm import (
+    CAPACIDAD_SUPERADO,
+    DESPACHO_SUPERADO,
     CrmClient,
     CrmConflict,
     CrmError,
@@ -47,12 +49,9 @@ TIEMPO_DE_FUENTE = 5.0
 # más que una búsqueda, menos que dejar al cliente esperando sin fin.
 TIEMPO_DE_DOCUMENTO = 30.0
 
-# vocerocrm-cloud 237: el CRM sabe rechazar la respuesta de un turno que el
-# cliente dejó atrás (escribió otra vez mientras Nea pensaba). Lo anuncia en
-# `capabilities` de cada despacho; solo entonces Nea pide callar con
-# `dropIfSuperseded`. Cadenas fijadas en la prueba gemela de los dos repos.
-CAPACIDAD_SUPERADO = "dispatch_superado"
-DESPACHO_SUPERADO = "dispatch_superado"
+# 075/237 — `CAPACIDAD_SUPERADO` y `DESPACHO_SUPERADO` viven en `app.crm`
+# (también las usa la raíz) y se reexportan desde aquí porque `app.turn` y las
+# pruebas de la gemela las importan de este módulo.
 
 # El catálogo de motivos de Vocero Cloud. Es más ancho que el de la raíz: en la
 # raíz un motivo desconocido era 422 y se normaliza siempre; aquí estos dos
@@ -70,6 +69,8 @@ RUTAS = {
     "/api/bot/typing": "/api/brains/typing",
     "/api/bot/availability": "/api/brains/agenda/slots",
     "/api/bot/bookings": "/api/brains/agenda/book",
+    # 038 del raíz, en Cloud desde el 3-dic (CTI): mover al lead de etapa.
+    "/api/bot/stage": "/api/brains/stage",
 }
 
 # Las rutas con un identificador al final no pueden vivir en ``RUTAS``: el
@@ -463,9 +464,18 @@ class BrainsCrmClient(CrmClient):
         return {"slots": list(data.get("slots") or []), "query": data.get("query")}
 
     async def create_booking(
-        self, conversation_id: str, start_utc: str, reminder_consent: bool = False
+        self,
+        conversation_id: str,
+        start_utc: str,
+        reminder_consent: bool = False,
+        additional: bool = False,
     ) -> dict[str, Any]:
-        return await self._agendar("POST", conversation_id, start_utc, "bookings", reminder_consent=reminder_consent)
+        """Reserva. Con una cita ya por delante el CRM contesta `409
+        ya_tiene_cita` (con las citas y su `selectionToken`), salvo que sea una
+        cita de MÁS a propósito (`additional`)."""
+        return await self._agendar(
+            "POST", conversation_id, start_utc, "bookings", reminder_consent=reminder_consent, additional=additional
+        )
 
     async def reschedule_booking(
         self, conversation_id: str, start_utc: str, selection_token: str | None = None
@@ -473,14 +483,30 @@ class BrainsCrmClient(CrmClient):
         return await self._agendar("PATCH", conversation_id, start_utc, "reschedule", selection_token)
 
     async def _agendar(
-        self, method: str, conversation_id: str, start_utc: str, que: str, selection_token: str | None = None, reminder_consent: bool = False
+        self,
+        method: str,
+        conversation_id: str,
+        start_utc: str,
+        que: str,
+        selection_token: str | None = None,
+        reminder_consent: bool = False,
+        additional: bool = False,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"conversationId": conversation_id, "startUtc": start_utc}
         if self.supports_agenda_v2:
-            operation_value = start_utc + (selection_token or "") + (":reminders" if reminder_consent else "")
+            # La cita adicional es OTRA operación que la reserva que chocó con
+            # la cita viva: su clave de idempotencia tiene que ser otra.
+            operation_value = (
+                start_utc
+                + (selection_token or "")
+                + (":reminders" if reminder_consent else "")
+                + (":additional" if additional else "")
+            )
             body.update(self._operation(conversation_id, method, operation_value))
             if method == "POST":
                 body["reminderConsent"] = reminder_consent
+                if additional:
+                    body["additional"] = True
             if method == "PATCH":
                 body.update(selectionToken=selection_token, confirmation=True)
         resp = await self._request(

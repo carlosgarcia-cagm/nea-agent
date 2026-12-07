@@ -32,15 +32,21 @@ def _ok(texto: str = "hola") -> httpx.Response:
 
 
 class TestPorDefecto:
+    @pytest.fixture(autouse=True)
+    def _entorno_limpio(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Sin .env ni variables del shell: el default es lo que se prueba.
+        monkeypatch.delenv("LLM_REASONING_EFFORT", raising=False)
+        monkeypatch.delenv("LLM_PROVIDER_SORT", raising=False)
+
     def test_los_dos_ajustes_vienen_encendidos(self) -> None:
-        s = Settings()
+        s = Settings(_env_file=None)
         assert s.llm_reasoning_effort == "minimal"
         assert s.llm_provider_sort == "throughput"
 
     def test_no_hay_tope_de_salida(self) -> None:
         # Un tope convirtio UNA llamada lenta en DOS: el modelo gastaba los
         # tokens razonando, chocaba con la pared y habia que repetirla entera.
-        assert not hasattr(Settings(), "llm_max_tokens")
+        assert not hasattr(Settings(_env_file=None), "llm_max_tokens")
 
 
 class TestLoQueViajaEnLaLlamada:

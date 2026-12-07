@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 from app.atencion_humana import atencion_del_despacho
 from app.multiorg import organizacion_del_despacho
 from app.http_limits import limited_body
-from app.state import AppContext, InboundMessage
+from app.state import AppContext, InboundMessage, utcnow
 from app.turn import conversation_lock, handle_flush, marca_de_leido
 
 logger = logging.getLogger("nea.dispatch")
@@ -134,12 +134,27 @@ async def recibir(request: Request) -> Any:
     ctx: AppContext = request.app.state.ctx
     body = await limited_body(request)
 
-    if not firma_valida(
-        body,
-        request.headers.get("x-vocero-signature"),
-        ctx.settings.dispatch_secret,
-    ):
-        logger.warning("despacho con firma inválida o ausente — 401")
+    cabecera = request.headers.get("x-vocero-signature")
+    if not firma_valida(body, cabecera, ctx.settings.dispatch_secret):
+        # P1-3 — Un secreto distinto entre BOT_API_KEY (CRM) y
+        # CRM_BOT_API_KEY (Nea) es el fallo más silencioso del par: el CRM no
+        # reintenta un 401 y en su bandeja solo se ve «error». La hora de la
+        # firma inválida queda en /health para cruzarla con ese traspaso, y el
+        # log dice qué mirar sin imprimir ningún secreto.
+        ctx.firma_invalida_ultimo = utcnow()
+        if not cabecera:
+            motivo = "falta la cabecera x-vocero-signature"
+        elif not ctx.settings.dispatch_secret:
+            motivo = "Nea no tiene secreto de despacho configurado"
+        else:
+            motivo = "no coincide con el secreto de Nea"
+        logger.warning(
+            "despacho con firma inválida — 401 (%s). Compara BOT_API_KEY del "
+            "CRM con CRM_BOT_API_KEY de Nea (CRM_BRAIN_SECRET en cloud): si no "
+            "son la misma, todo despacho se rechaza sin avisar al CRM. La hora "
+            "queda en /health → despacho.firmaInvalidaUltimoEn.",
+            motivo,
+        )
         return JSONResponse({"error": "firma inválida"}, status_code=401)
 
     try:

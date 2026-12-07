@@ -1,6 +1,6 @@
 name: tests
 
-# Corre en cada PR y en cada push a main.
+# Corre en cada PR y en cada push a main y a sync/upstream.
 #
 # Por qué existe: hasta ahora las pruebas dependían de que alguien se acordara
 # de correrlas. Y este repositorio no es de una persona — los miembros de la
@@ -13,7 +13,9 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    # `sync/upstream` recibe `upstream/main` (docs/sync-upstream.md): si se
+    # publica la rama, sus pushes también pasan por aquí antes de mergearla.
+    branches: [main, sync/upstream]
 
 jobs:
   pytest:

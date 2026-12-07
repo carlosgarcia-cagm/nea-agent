@@ -443,6 +443,12 @@ class AppContext:
     # 031 — Cuándo llegó el último webhook de Meta a Nea, que desde la 2.0 ya
     # no lo recibe (app/webhook_retirado.py). Lo enseña /health.
     webhook_meta_ultimo: datetime | None = None
+    # P1-3 — Cuándo llegó la última firma inválida a /vocero/dispatch. Es el
+    # síntoma más silencioso de la integración: el CRM firma con BOT_API_KEY y
+    # Nea verifica con CRM_BOT_API_KEY; si no son la misma, todo despacho sale
+    # 401 y en la bandeja solo se ve «error». /health lo enseña para poder
+    # cruzarlo con la hora del traspaso, sin secretos ni URLs.
+    firma_invalida_ultimo: datetime | None = None
     # ¿El CRM de esta instancia tiene motor de agenda? Vocero lo trae detrás de
     # una bandera de despliegue y viene apagado por defecto. Es lo que vale en
     # el turno en curso: el turno lo refresca al empezar desde `agenda_sonda`

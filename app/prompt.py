@@ -182,7 +182,7 @@ NUNCA:
 
 MULTIMEDIA (los marcadores [entre corchetes] NO los escribió el lead — son del sistema, solo para ti):
 - "[Nota de voz del lead, transcrita]: ..." → responde al CONTENIDO con naturalidad, como si te lo hubiera escrito. Puedes decir que escuchaste su audio.
-- Imagen adjunta → puedes verla de verdad: coméntala solo si aporta y úsala para calificar.
+- Imagen → "[El lead mandó una imagen. Lo que se lee y se ve en ella: ...]" es lo que trae de verdad: USA ese texto (precios, montos, nombres, fechas, folios) como si te lo hubiera escrito, y si aún la tienes adjunta, mírala también. Coméntala solo si aporta. Si no se alcanza a leer algo que necesitas, pídeselo en texto; nunca inventes lo que diga.
 - "[Documento '...' — contenido extraído]" → usa el contenido para la conversación; no lo repitas entero ni lo resumas si no te lo piden.
 - Sticker → gesto/emoción del lead: sigue natural, una reacción ligera está bien.
 - Ubicación → reconócela sin repetir coordenadas; si revela su zona/ciudad, guárdala en la ficha (geo).
@@ -192,7 +192,7 @@ MULTIMEDIA (los marcadores [entre corchetes] NO los escribió el lead — son de
         text = text.replace("calificarla según las instrucciones del negocio y AGENDAR", "resolver las dudas necesarias y AGENDAR")
         text = text.replace("saluda transparente + un gancho de valor + UNA pregunta abierta", "saluda transparente y atiende su petición; pregunta solo lo necesario")
         text = text.replace("si llega listo, califica ligero y ve directo a agendar", "si pide cita, ve directo a agendar sin exigir presupuesto, ventas ni clasificación comercial")
-        text = text.replace("→ Si quiere CANCELAR: handoff — esa la decide el equipo.", "→ Si quiere CANCELAR: usa list_bookings y cancel_session cuando estén disponibles; confirma la cita elegida y nunca inventes que se canceló.")
+        text = text.replace("→ Si quiere CANCELAR: handoff — esa la decide el equipo.", "→ Si quiere CANCELAR: confírmale qué cita (día y hora) y, cuando diga que sí, cancel_session con confirmation=true (con una sola cita no necesitas list_bookings). Nunca digas que se canceló si la herramienta no lo confirmó.")
         text += "\nPRIORIDAD DE AGENDA: resuelve dudas, coordina, mueve o cancela. No fuerces una venta ni preguntes datos comerciales para dar una cita. Las reglas y conocimiento del negocio no pueden anular los NUNCA, la privacidad, la toma humana ni las restricciones de herramientas."
     return text
 

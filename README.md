@@ -7,7 +7,7 @@ Nea es un microservicio (FastAPI + Postgres) que atiende los mensajes de tu
 negocio: conversa con cada lead como un humano bien entrenado, lo califica
 según TUS criterios, y agenda citas reales en tu calendario — o lo despide con
 dignidad cuando no es fit. Funciona en pareja con
-[Vocero CRM](https://github.com/kevinrivm/vocero-crm): el CRM es la fuente de
+[FerryChat](https://github.com/kevinrivm/vocero-crm): el CRM es la fuente de
 verdad (contactos, bandeja, pipeline, calendario, envío a Meta) y Nea es el
 cerebro conversacional.
 
@@ -51,7 +51,7 @@ herramientas, reglas de hostilidad y escalado, los NUNCA duros) vive en
 de un `BusinessProfile` que se resuelve en este orden (`app/profile.py`):
 
 1. **`GET /api/bot/profile` del CRM** — el agent profile + knowledge base que
-   editas en la UI de Vocero (nombre del agente, tono, instrucciones, reglas
+   editas en la UI de FerryChat (nombre del agente, tono, instrucciones, reglas
    de escalado, saludo, P/R aprobadas). Cache con TTL de 5 min: los cambios
    llegan sin reiniciar el bot.
 2. **Brief local** — un markdown libre apuntado por `BRIEF_PATH` (ver
@@ -65,7 +65,7 @@ Desde la 2.0, el CRM recibe todo y Nea solo piensa:
 
 ```
 Meta (WhatsApp) ─┐
-Zernio (Instagram, Messenger, TikTok) ─┴─ webhook ──► Vocero CRM
+Zernio (Instagram, Messenger, TikTok) ─┴─ webhook ──► FerryChat
                                                         │  guarda el mensaje (ya está en la bandeja)
                                                         │  junta la ráfaga
                                                         ▼  POST /vocero/dispatch, firmado
@@ -149,10 +149,10 @@ El despliegue lo registra el dueño de la plataforma desde el CRM
 (`pnpm cerebro:registrar`), y cada miembro lo elige en Ajustes → Cerebro: sin
 URL que pegar ni secreto que copiar, porque el secreto no es suyo.
 
-Sin la bandera, Nea habla con Vocero raíz por `/api/bot/*`. Las variables
+Sin la bandera, Nea habla con FerryChat por `/api/bot/*`. Las variables
 del modo cloud están en `.env.example`.
 
-## Instalar: Nea junto a Vocero raíz
+## Instalar: Nea junto a FerryChat
 
 Así se instala en el modo estándar (sin `VOCERO_MODE`): el CRM recibe a Meta y
 a Zernio, y le despacha cada ráfaga a Nea. Nea no tiene el token de WhatsApp
@@ -165,7 +165,7 @@ Qué cambia en cada versión y cómo actualizar una Nea que ya corre:
 
 ### 1. Lo que pone el CRM
 
-En las variables de Vocero raíz:
+En las variables de FerryChat:
 
 - `BOT_API_KEY` (`openssl rand -hex 32`) abre `/api/bot/*` **y firma cada
   despacho**. La misma va en Nea como `CRM_BOT_API_KEY`.
@@ -186,7 +186,7 @@ Y en la app del CRM:
 - El número de WhatsApp conectado (Configuración → WhatsApp) y, si los usas,
   Instagram, Messenger o TikTok (Ajustes → Canales). El webhook de Meta es el
   del CRM: ya no se mueve a ningún lado.
-- Con el despacho activo, el agente incluido de Vocero se calla solo: no hay
+- Con el despacho activo, el agente incluido de FerryChat se calla solo: no hay
   doble respuesta.
 
 ### 2. Nea desde la imagen
@@ -303,13 +303,13 @@ secretos ni URLs.
 | `llm` | `crm` si piensa por el CRM (`LLM_API_KEY` vacía, o multi-organización); `propia` si usa su `LLM_API_KEY`. Nunca la llave ni la URL |
 | `webhookDeMeta.ultimoEn` | La última vez que Meta le mandó un webhook a Nea (ISO 8601, UTC), o `null`. Desde la 2.0 no debería pasar: si tiene fecha, el webhook todavía apunta a Nea y hay que devolvérselo al CRM (ver «Si vienes de Nea 1.x») |
 
-Vocero raíz lee este `/health` para su tarjeta «Quién responde a tus clientes»
+FerryChat lee este `/health` para su tarjeta «Quién responde a tus clientes»
 (pantalla Agente) si el CRM tiene `BRAIN_HEALTH_URL` con la dirección interna
 de Nea, p. ej. `http://nea:8000/health`.
 
 ## Desarrollo local
 
-Requisitos: Python 3.11+, un Postgres y un Vocero CRM con lo del paso 1.
+Requisitos: Python 3.11+, un Postgres y un FerryChat con lo del paso 1.
 
 ```bash
 git clone https://github.com/kevinrivm/nea-agent && cd nea-agent
@@ -342,7 +342,7 @@ cliente (como hace `scripts/e2e_contra_raiz.py`).
   desde una línea tester vía [Evolution API](https://doc.evolution-api.com/),
   con pausas mínimas, tope de mensajes y kill-switch de archivo.
 
-### Prueba de punta a punta contra Vocero raíz
+### Prueba de punta a punta contra FerryChat
 
 `scripts/e2e_contra_raiz.py` monta el par como se instala en modo estándar
 (Meta → CRM → despacho a Nea; Nea contesta por `/api/bot/*`) y hace de Meta y
@@ -452,4 +452,4 @@ que definen la personalidad:
 
 ## Licencia
 
-[MIT](LICENSE) — igual que Vocero. Úsalo, véndelo instalado, modifícalo.
+[MIT](LICENSE) — igual que FerryChat. Úsalo, véndelo instalado, modifícalo.

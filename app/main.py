@@ -8,6 +8,7 @@ fake, CRM contra respx) y manejan los workers a mano.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import re
@@ -164,6 +165,66 @@ def _avisar_obsoletas() -> None:
         )
 
 
+def huella_de_secreto(secreto: str) -> str:
+    """Los primeros 6 hex de sha256 del secreto; vacío si no hay secreto.
+
+    Sirve para comparar el secreto de los dos lados (los logs del CRM contra
+    estos) sin copiarlo ni exponerlo. No es el secreto ni una parte suya: es un
+    hash del que no se puede volver atrás.
+    """
+    if not secreto:
+        return ""
+    return hashlib.sha256(secreto.encode()).hexdigest()[:6]
+
+
+# Lo mínimo que exige el cerebro del CRM para un secreto (vocero-crm,
+# src/server/brains/config.ts). Uno más corto puede funcionar aquí y ser
+# rechazado allá, así que se avisa al arrancar.
+SECRETO_MINIMO = 16
+
+
+def _avisar_secreto_de_despacho(settings: Settings) -> None:
+    """Dice con qué secreto se verifica la firma del despacho, sin imprimirlo.
+
+    Un secreto distinto entre `BOT_API_KEY` (CRM) y `CRM_BOT_API_KEY` (Nea) es
+    el fallo más silencioso de la integración: el CRM manda, Nea contesta 401,
+    el CRM no reintenta y en su bandeja solo se ve «error». La huella corta
+    deja comprobar que los dos lados tienen el mismo valor sin enseñarlo.
+    """
+    secreto = settings.dispatch_secret
+    # De dónde sale el secreto que se DERIVA para la firma: en cloud el de la
+    # plataforma (con él se deriva la credencial de cada organización), en la
+    # raíz la misma llave de `/api/bot/*`.
+    origen = (
+        "CRM_BRAIN_SECRET (derivado por organización)"
+        if settings.cloud_mode
+        else "CRM_BOT_API_KEY"
+    )
+    if not secreto:
+        logger.error(
+            "secreto de despacho NO configurado: %s está vacía. Todo despacho "
+            "del CRM se rechazará con 401 hasta que la pongas — la misma que "
+            "BOT_API_KEY del CRM. Genera una con `openssl rand -hex 32`.",
+            origen,
+        )
+        return
+    logger.info(
+        "secreto de despacho configurado desde %s — huella sha256 %s "
+        "(compárala con la del otro lado; el secreto no se imprime)",
+        origen,
+        huella_de_secreto(secreto),
+    )
+    if len(secreto) < SECRETO_MINIMO:
+        logger.warning(
+            "el secreto de despacho (%s) tiene %d caracteres y el cerebro del "
+            "CRM exige al menos %d: puede rechazarse allá. Genera uno con "
+            "`openssl rand -hex 32`.",
+            origen,
+            len(secreto),
+            SECRETO_MINIMO,
+        )
+
+
 def create_app(ctx: AppContext | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -171,6 +232,9 @@ def create_app(ctx: AppContext | None = None) -> FastAPI:
         if own_resources:
             settings = Settings()
             _avisar_obsoletas()
+            # P1-3 — primero el secreto: si no cuadra con el del CRM, todo lo
+            # demás funciona y aun así ningún mensaje llega.
+            _avisar_secreto_de_despacho(settings)
             store = PgStore(settings.database_url, settings.database_schema)
             await store.connect()
             await store.migrate(MIGRATIONS_DIR)
@@ -316,6 +380,15 @@ def create_app(ctx: AppContext | None = None) -> FastAPI:
         cuerpo["webhookDeMeta"] = {
             "ultimoEn": ultimo.isoformat(timespec="seconds") if ultimo else None
         }
+        # P1-3 — Si el CRM llegó con una firma que no cuadra, cuándo. Sirve
+        # para cruzar el traspaso «error» de su bandeja con este lado. Se omite
+        # mientras no haya pasado nada: sin firma inválida, /health no engorda.
+        if c.firma_invalida_ultimo is not None:
+            cuerpo["despacho"] = {
+                "firmaInvalidaUltimoEn": c.firma_invalida_ultimo.isoformat(
+                    timespec="seconds"
+                )
+            }
         return cuerpo
 
     return app

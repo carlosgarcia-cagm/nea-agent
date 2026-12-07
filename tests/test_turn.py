@@ -186,5 +186,5 @@ async def test_si_la_segunda_tambien_sale_mal_acuse_y_handoff(ctx, client, respx
     textos = [json.loads(c.request.content)["text"] for c in routes["messages"].calls]
     assert textos == [ACUSE_TRASPASO]
     assert routes["handoff"].call_count == 1
-    # En la raíz `sin_respuesta` no está en el catálogo: se normaliza.
-    assert json.loads(routes["handoff"].calls[0].request.content)["reason"] == "modelo"
+    # Desde la 2.10 `sin_respuesta` está en el catálogo de la raíz y viaja tal cual.
+    assert json.loads(routes["handoff"].calls[0].request.content)["reason"] == "sin_respuesta"
